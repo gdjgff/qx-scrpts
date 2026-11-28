@@ -1,3 +1,68 @@
+if (typeof globalThis.TextDecoder !== "function") {
+  globalThis.TextDecoder = class {
+    constructor(label = "utf-8") {
+      this.encoding = String(label).toLowerCase();
+    }
+    decode(input) {
+      if (!input) return "";
+      const bytes = input instanceof Uint8Array
+        ? input
+        : ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input)
+            : new Uint8Array(input);
+      let out = "";
+      for (let i = 0; i < bytes.length; ) {
+        const b1 = bytes[i++];
+        if (b1 < 0x80) {
+          out += String.fromCharCode(b1);
+        } else if (b1 >= 0xc2 && b1 <= 0xdf && i < bytes.length) {
+          const b2 = bytes[i++];
+          out += String.fromCharCode(((b1 & 0x1f) << 6) | (b2 & 0x3f));
+        } else if (b1 >= 0xe0 && b1 <= 0xef && i + 1 < bytes.length) {
+          const b2 = bytes[i++], b3 = bytes[i++];
+          out += String.fromCharCode(((b1 & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f));
+        } else if (b1 >= 0xf0 && b1 <= 0xf4 && i + 2 < bytes.length) {
+          const b2 = bytes[i++], b3 = bytes[i++], b4 = bytes[i++];
+          let cp = ((b1 & 0x07) << 18) | ((b2 & 0x3f) << 12) | ((b3 & 0x3f) << 6) | (b4 & 0x3f);
+          cp -= 0x10000;
+          out += String.fromCharCode(0xd800 + ((cp >> 10) & 0x3ff), 0xdc00 + (cp & 0x3ff));
+        } else {
+          out += String.fromCharCode(b1);
+        }
+      }
+      return out;
+    }
+  };
+}
+if (typeof globalThis.TextEncoder !== "function") {
+  globalThis.TextEncoder = class {
+    encode(str = "") {
+      const s = String(str);
+      const bytes = [];
+      for (let i = 0; i < s.length; i++) {
+        let code = s.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff && i + 1 < s.length) {
+          const next = s.charCodeAt(++i);
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            code = 0x10000 + (((code - 0xd800) << 10) | (next - 0xdc00));
+          }
+        }
+        if (code < 0x80) {
+          bytes.push(code);
+        } else if (code < 0x800) {
+          bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+        } else if (code < 0x10000) {
+          bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+        } else {
+          bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+        }
+      }
+      return new Uint8Array(bytes);
+    }
+  };
+}
 if (typeof atob === "undefined") {
   globalThis.atob = function (input) {
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
